@@ -9,7 +9,39 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite. Use `npm run build` for a production build and `npm run preview` to preview it. Run `npm test` for timing and statistics tests.
+Open the local URL printed by Vite. Use `npm run build` for a production build and `npm run preview` to preview it. Run `npm test` for timer, statistics, scramble preview, cube-state, vision, and UI tests.
+
+## Publish on GitHub Pages
+
+The Pages build is configured for `https://ethanlamcode.github.io/Cube-Timer/`.
+
+1. In `ethanlamcode/Cube-Timer`, open **Settings → Pages → Build and deployment** and set **Source** to **GitHub Actions**.
+2. Commit and push the project, including `.github/workflows/deploy.yml`, `vite.config.js`, and `package.json`, to `main`.
+3. Open the repository's **Actions** tab and wait for **Deploy to GitHub Pages** to finish. The workflow installs dependencies, runs tests, builds the site, and publishes `dist`.
+4. Visit `https://ethanlamcode.github.io/Cube-Timer/`. Future pushes to `main` update the site automatically.
+
+Run `npm run build:pages` to create this build locally, then `npm run preview -- --mode github-pages` to preview it under `/Cube-Timer/`. Normal `npm run dev` keeps the root URL. If the repository is renamed, update the Pages base path in `vite.config.js`.
+
+The deployed site uses browser-local storage: solve history from localhost does not automatically transfer to the GitHub Pages address. Camera access is requested separately on the HTTPS site.
+
+See [Vite's GitHub Pages guide](https://vite.dev/guide/static-deploy.html#github-pages) for the deployment structure.
+
+## Camera analysis (3×3, experimental guided mode)
+
+Open **Camera** in the header or **Camera analysis** in the sidebar. This mode is separate from the timer and does not add camera attempts to the timer's solve history. No API key, cloud model, or server is used. Camera access is requested only when you click **Enable camera**; audio is never requested.
+
+1. **Scan:** Use a standard-color 3×3 in even light. Align each face with the square, following the center-color orientation instructions. Rotate the entire cube, without turning layers, between the six captures. The six centers calibrate the color classifier. Review the color net and correct any mistaken or unknown stickers. Confirming the scan checks color counts, piece uniqueness, edge flips, corner twists, and permutation parity.
+2. **Equivalent scramble:** The local cubing.js solver finds a solution and reverses it to recreate the scanned state. The app verifies that the resulting scramble matches the scan. This is **not** a recovery of the original scramble moves; a final state does not uniquely identify its move history.
+3. **Align:** Return to white up and green toward you. Mount the camera over your shoulder so it sees your top, front, and right faces. Click the four outer corners of each face in the order shown. The camera preview is unmirrored. The app must match the visible stickers to the initial state before tracking can start.
+4. **Track:** Turn slowly and hold briefly after each move (at least about 0.2–0.3 seconds). Keep the cube within the calibrated outlines. The app samples all 27 visible stickers, compares the observations with possible moves and rotations, and commits only distinct, stable matches. It tracks outer turns, wide turns, slice moves, and x/y/z rotations. It shows the reconstructed CFOP cross, F2L pairs, OLL, and PLL stage for the chosen cross color. Uncertain intervals are flagged, not filled with a solver's guessed moves.
+5. **Review:** Stop to release the camera and review the local video, detected moves, and per-move cube net. Edit the move sequence to correct missed turns; all progress and findings recalculate. Edited sequences are marked manual and lose their per-move timestamps. A sequence that reaches a solved state is not proof that every physical move was captured. Check the recording and physical cube.
+6. **Efficiency:** Findings include consecutive turns that combine or cancel, sequences returning to the same state, rotations worth reviewing, and time gaps between detections. Timing gaps are not automatically classified as look-ahead mistakes. The reference solver solution is neither a proven optimum nor a CFOP recommendation.
+
+**Limits:** This is a controlled-view, slow-turn tracker, not a free-moving or speedsolve-grade computer vision system. Hands, glare, similar red/orange shades, fast turns, cube translation, occlusion, or multiple moves between stable observations can cause gaps or incorrect matches. The corner outlines do not follow a moving cube. A manually reviewed reconstruction is needed before relying on efficiency findings. Real-camera accuracy has not been benchmarked. Browser camera/video hardware still needs a manual smoke test; automated tests use synthetic images and mocked media devices.
+
+Video and analysis remain in memory in camera mode. Download the video and JSON report before leaving the mode or refreshing. Leaving the mode releases camera tracks and object URLs. The regular timer's locally saved history is unaffected. **Manual reconstruction** is available for known scrambles and move sequences without camera access.
+
+Camera access requires a secure context: HTTPS or localhost. An HTTP LAN address such as `http://192.168...` usually cannot request camera access; use HTTPS for a phone accessing the app remotely. Video recording depends on browser MediaRecorder support; when unavailable, move tracking still works with an explicit notice. See [MDN camera access requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
 
 ## Controls
 

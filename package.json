@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
+    "build:pages": "vite build --mode github-pages",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --test src/timer.test.js && vitest run"
+    "test": "node --test src/timer.test.js src/camera/*.test.js && vitest run"
   },
   "dependencies": {
     "cubing": "^0.66.0",

@@ -23,6 +23,18 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('timer interactions', () => {
+  it('keeps camera analysis separate from timer keyboard shortcuts and saved solves', async () => {
+    await setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Camera', exact: true }));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(screen.getByRole('button', { name: 'Enable camera' })).toBeTruthy();
+    await holdSpace();
+    expect(screen.queryByRole('button', { name: 'Stop timer' })).toBeNull();
+    expect(saved().solves).toHaveLength(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Timer', exact: true }).at(-1));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Start timer' })).toBeTruthy();
+  });
   it('reviews the saved scramble, edits penalties without changing the recorded time, updates averages, and restores edits', async () => {
     const solves = [10, 11, 12, 13, 14].map((seconds, i) => ({ id: `solve-${i}`, event: '333', time: seconds * 1000, penalty: null, scramble: 'R2 U2', date: '2026-12-15T08:00:00Z' }));
     localStorage.setItem('split-v1', JSON.stringify({ event: '333', solves }));

@@ -1,9 +1,11 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Box, Timer, BarChart3, ChevronRight, ArrowUpRight, ArrowDown, Shuffle, Copy, Check, Volume2, VolumeX, Expand, Minimize, HelpCircle, X, Download, Trash2, RotateCcw, Clock3, Zap, Trophy, Triangle, Pentagon, Hand, EyeOff } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
+import { Box, Timer, BarChart3, ChevronRight, ArrowUpRight, ArrowDown, Shuffle, Copy, Check, Volume2, VolumeX, Expand, Minimize, HelpCircle, X, Download, Trash2, RotateCcw, Clock3, Zap, Trophy, Triangle, Pentagon, Hand, EyeOff, Camera } from 'lucide-react';
 import { randomScrambleForEvent } from 'cubing/scramble';
 import { EVENTS, inspectionPenalty, resultValue, formatTime, average, readSaved } from './timer';
 import './styles.css';
 import { ScramblePreview } from './ScramblePreview';
+const CameraAnalysis = lazy(() => import('./camera/CameraAnalysis'));
+import './camera/camera.css';
 
 function PuzzleIcon({ event, size = 20 }) {
   if (event.id === 'pyram') return <Triangle size={size} />;
@@ -44,6 +46,7 @@ export function App() {
   const [toast, setToast] = useState('');
   const [storageError, setStorageError] = useState(false);
   const [nav, setNav] = useState('timer');
+  const [cameraBusy, setCameraBusy] = useState(false);
   const started = useRef(0), inspectionStarted = useRef(0), pendingPenalty = useRef(null), phaseRef = useRef('idle');
   const held = useRef(false), ready = useRef(false), holdTimeout = useRef(null), generation = useRef(0), beeped = useRef(new Set()), audio = useRef(null);
   const event = EVENTS.find(e => e.id === eventId);
@@ -103,6 +106,7 @@ export function App() {
   function cancel() { resetHold(); if (active) { transition('idle'); setElapsed(0); setDisplayPenalty(null); setToast('Attempt cancelled'); } }
   useEffect(() => {
     const down = e => {
+      if (nav === 'camera') return;
       if (e.target.closest('input, textarea, select, [contenteditable="true"]') || modal || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Escape') { cancel(); return; }
       if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
@@ -114,7 +118,7 @@ export function App() {
       holdTimeout.current = setTimeout(() => { if (held.current) { ready.current = true; setArmed(true); } }, 300);
     };
     const up = e => {
-      if (e.code !== 'Space' || !held.current) return;
+      if (nav === 'camera' || e.code !== 'Space' || !held.current) return;
       e.preventDefault(); const wasReady = ready.current; resetHold(); if (wasReady) start();
     };
     const blur = () => resetHold();
@@ -140,20 +144,26 @@ export function App() {
   const status = armed ? 'Release to start' : holding ? 'Keep holding…' : phase === 'running' ? 'Running' : phase === 'inspection' ? 'Inspection' : phase === 'stopped' ? 'Solve complete' : 'Ready';
   const selected = solves.find(s => s.id === selectedSolve);
 
-  return <div className={`app ${focus ? 'focus-mode' : ''} ${active ? 'is-active' : ''}`} onClick={e => { if (e.detail > 0) e.target.closest('button, input[type="checkbox"]')?.blur(); }}>
+  return <div className={`app ${nav === 'camera' ? 'camera-mode' : ''} ${focus ? 'focus-mode' : ''} ${active ? 'is-active' : ''}`} onClick={e => { if (e.detail > 0) e.target.closest('button, input[type="checkbox"]')?.blur(); }}>
     <aside className="sidebar">
-      <a className="brand" href="#" onClick={e => { e.preventDefault(); setNav('timer'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><span className="brand-mark"><Box size={24}/></span>LamTimer</a>
-      <nav className="primary-nav" aria-label="Main navigation"><button className={nav === 'timer' ? 'selected' : ''} onClick={() => { setNav('timer'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Timer size={18}/>Timer</button><button className={nav === 'stats' ? 'selected' : ''} onClick={() => { setNav('stats'); document.getElementById('statistics').scrollIntoView({ behavior: 'smooth' }); }}><BarChart3 size={18}/>Statistics</button></nav>
+      <a className="brand" href="#" onClick={e => { e.preventDefault(); if (cameraBusy) return; setNav('timer'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><span className="brand-mark"><Box size={24}/></span>LamTimer</a>
+      <nav className="primary-nav" aria-label="Main navigation">
+        <button disabled={cameraBusy} className={nav === 'timer' ? 'selected' : ''} onClick={() => { setNav('timer'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Timer size={18}/>Timer</button>
+        <button disabled={active || holding} className={nav === 'camera' ? 'selected' : ''} onClick={() => { setFocus(false); setNav('camera'); }}><Camera size={18}/>Camera analysis</button>
+        <button disabled={cameraBusy} className={nav === 'stats' ? 'selected' : ''} onClick={() => { setNav('stats'); requestAnimationFrame(() => document.getElementById('statistics')?.scrollIntoView({ behavior: 'smooth' })); }}><BarChart3 size={18}/>Statistics</button>
+      </nav>
+      {nav !== 'camera' && <>
       <div className="event-heading"><span>PUZZLES</span><span className="count-badge">17</span></div>
       <div className="events-scroll" aria-label="WCA puzzle modes">
         {['Cubes', 'More puzzles', 'Specialty'].map(group => <div className="event-group" key={group}><p>{group}</p>{EVENTS.filter(e => e.group === group).map(e => <button key={e.id} disabled={active || holding} className={`event-button ${eventId === e.id ? 'active' : ''}`} onClick={() => switchEvent(e.id)} aria-pressed={eventId === e.id}><PuzzleIcon event={e}/><span>{e.name}</span>{eventId === e.id && <span className="selected-dot"/>}</button>)}</div>)}
       </div>
-
+      </>}
     </aside>
 
     <main>
-      <header className="topbar"><div className="breadcrumb">Workspace<ChevronRight size={14}/><strong>Timer</strong></div><div className="topbar-right"><span className="local-indicator"><i/>{storageError ? 'Storage unavailable' : 'Saved on this device'}</span><button className="icon-button" aria-label="Help and keyboard shortcuts" onClick={() => setModal('help')} disabled={active}><HelpCircle size={19}/></button></div></header>
+      <header className="topbar"><div className="breadcrumb">Workspace<ChevronRight size={14}/><strong>{nav === 'camera' ? 'Camera analysis' : 'Timer'}</strong></div><div className="topbar-right"><div className="mode-tabs" aria-label="App mode"><button disabled={cameraBusy} className={nav !== 'camera' ? 'selected' : ''} onClick={() => setNav('timer')}>Timer</button><button disabled={active || holding} className={nav === 'camera' ? 'selected' : ''} onClick={() => { setFocus(false); setNav('camera'); }}><Camera size={13}/>Camera</button></div><span className="local-indicator"><i/>{storageError ? 'Storage unavailable' : 'Saved on this device'}</span><button className="icon-button" aria-label="Help and keyboard shortcuts" onClick={() => setModal('help')} disabled={active}><HelpCircle size={19}/></button></div></header>
       <div className="main-content">
+        {nav === 'camera' ? <Suspense fallback={<p>Loading camera analysis…</p>}><CameraAnalysis onBusyChange={setCameraBusy}/></Suspense> : <>
 
         <div className="mobile-select"><label htmlFor="event-select">Puzzle</label><select id="event-select" value={eventId} onChange={e => switchEvent(e.target.value)} disabled={active || holding}>{EVENTS.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></div>
 
@@ -182,6 +192,7 @@ export function App() {
           <div className="right-column"><article className="progress-card"><div className="card-heading"><h2>Solve times</h2><span className="small-label">LAST 30 SOLVES</span></div><ProgressChart solves={currentSolves}/></article></div>
         </section>
 
+        </>}
       </div>
     </main>
     {toast && <div className="toast" role="status"><Check size={16}/>{toast}</div>}
