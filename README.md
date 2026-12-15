@@ -43,6 +43,21 @@ Video and analysis remain in memory in camera mode. Download the video and JSON 
 
 Camera access requires a secure context: HTTPS or localhost. An HTTP LAN address such as `http://192.168...` usually cannot request camera access; use HTTPS for a phone accessing the app remotely. Video recording depends on browser MediaRecorder support; when unavailable, move tracking still works with an explicit notice. See [MDN camera access requirements](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
 
+## Recorded solve reconstruction (3×3, experimental)
+
+Open **Camera → Upload video**. The file stays on your device; the app uses a local object URL and browser video decoding. It does not request camera permission or send frames to a server.
+
+1. Choose a clip the browser can decode (for example MP4/H.264 or WebM). Find a sharp frame before the first move and click **Use current frame as start**. Trim the end if needed; each pass supports up to 10 minutes. Frame buttons step by the selected sampling interval.
+2. Enter the **known scramble**, applied white up and green front, plus any x/y/z rotations that put the cube in the orientation seen in the clip. If the scramble is unavailable, the six-face state editor accepts all 54 initial stickers and validates the physical state; hidden faces are not guessed from a single view.
+3. Mark the top (U), front (F), and right (R) face corners in the displayed order at the start frame. The video must show those three faces. Click **Sample colors from starting state**. Inspect the six swatches; click any swatch and a clear sticker in the video to correct it or supply a missing color. Return to the start frame afterward.
+4. Click **Reconstruct solve**. Processing seeks through the clip at 15, 30, or 60 samples per second and reads 27 sticker regions. The tracker accepts unique legal next states supported by two consecutive observations, tolerates some unclassified stickers, and caches candidate states. Small cube translations are estimated from multiple center patches with forward/backward consistency. Sampling faster than the source video's frame rate does not recover missing detail. Large perspective changes are not tracked.
+5. Review the detected moves, cube replay, CFOP stages, video timestamps, and flagged intervals. Clicking a move or interval seeks the clip. Edit moves and apply corrections to recalculate progress and inefficiency findings. Changed sequences are marked manual and lose their detection timestamps. Download the reconstruction as JSON, including the initial state, moves, timestamps, uncertain intervals, and findings.
+6. For a missed section, select a later clear frame, use it as the new start, and enter the corrected move prefix under **Resume after missed moves**. Redraw the faces and resample colors for that frame, then reconstruct the remainder. The resulting sequence combines that manual prefix with subsequent video detections. **Stop analysis** preserves the partial result.
+
+**Limits:** This is guided, experimental reconstruction for clear, controlled views, not guaranteed automatic reconstruction of arbitrary speedsolve footage. It does not invent an unseen move sequence using a solver. Turns between sampled stable states, occlusions, motion blur, mirrored footage, similar colors, and large regrips can leave gaps or cause errors. A solved final state does not establish that all physical moves were recovered. Accuracy on real solve clips has not been benchmarked. Automated tests cover synthetic pixel-frame reconstruction, cube motion, occlusion, ambiguity, time offsets, cancellation, correction, export, and media lifecycle; actual browser decoding and real footage still require manual validation.
+
+Uploaded clips and reconstruction results are not persisted. Download the report before switching modes or reloading. This mode does not add attempts to timer history.
+
 ## Controls
 
 - Select an event in the scrollable sidebar (or the puzzle selector on mobile).
@@ -52,6 +67,7 @@ Camera access requires a secure context: HTTPS or localhost. An HTTP LAN address
 - Escape cancels an attempt. Focus mode hides the surrounding dashboard.
 - Click a solve to view its scramble, apply a penalty, or delete it. Export the current event's history as CSV, or clear it with confirmation.
 - The solve history shows each time alongside its scramble. Click **Edit** to see the full scramble and its diagram, and choose **OK**, **+2 seconds**, or **DNF**. Changes are saved immediately and recalculate the statistics. The recorded time is preserved when adding or removing a penalty.
+- **Best AO5** and **Best AO12** show the best consecutive averages in the current puzzle's session. Click either value (or the latest average) to list every solve and full scramble, with the fastest and slowest excluded results in parentheses. Copy the complete list or open a solve to edit it. Penalties and deletions recalculate the best averages; tied averages keep the earliest window.
 - The current scramble has an all-faces diagram next to the timer (below it on small screens). Cube diagrams assume a solved cube starting with white up and green front. Previews are hidden during inspection and solving. Square-1 uses an unfolded piece-color diagram.
 
 ## Behavior

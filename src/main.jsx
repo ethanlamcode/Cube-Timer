@@ -1,10 +1,10 @@
-import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
 import { Box, Timer, BarChart3, ChevronRight, ArrowUpRight, ArrowDown, Shuffle, Copy, Check, Volume2, VolumeX, Expand, Minimize, HelpCircle, X, Download, Trash2, RotateCcw, Clock3, Zap, Trophy, Triangle, Pentagon, Hand, EyeOff, Camera } from 'lucide-react';
 import { randomScrambleForEvent } from 'cubing/scramble';
-import { EVENTS, inspectionPenalty, resultValue, formatTime, average, readSaved } from './timer';
+import { EVENTS, inspectionPenalty, resultValue, formatTime, average, averageDetails, bestAverage, readSaved } from './timer';
 import './styles.css';
 import { ScramblePreview } from './ScramblePreview';
-const CameraAnalysis = lazy(() => import('./camera/CameraAnalysis'));
+const CameraAnalysis = lazy(() => import('./camera/AnalysisWorkspace'));
 import './camera/camera.css';
 
 function PuzzleIcon({ event, size = 20 }) {
@@ -44,6 +44,7 @@ export function App() {
   const [focus, setFocus] = useState(false);
   const [modal, setModal] = useState(null);
   const [selectedSolve, setSelectedSolve] = useState(null);
+  const [selectedAverage, setSelectedAverage] = useState(null);
   const [toast, setToast] = useState('');
   const [storageError, setStorageError] = useState(false);
   const [nav, setNav] = useState('timer');
@@ -51,7 +52,12 @@ export function App() {
   const started = useRef(0), inspectionStarted = useRef(0), pendingPenalty = useRef(null), phaseRef = useRef('idle');
   const held = useRef(false), ready = useRef(false), holdTimeout = useRef(null), generation = useRef(0), beeped = useRef(new Set()), audio = useRef(null);
   const event = EVENTS.find(e => e.id === eventId);
-  const currentSolves = solves.filter(s => s.event === eventId);
+  const currentSolves = useMemo(() => solves.filter(s => s.event === eventId), [solves, eventId]);
+  const averages = useMemo(() => ({
+    latest5: averageDetails(currentSolves, 5), latest12: averageDetails(currentSolves, 12),
+    best5: bestAverage(currentSolves, 5), best12: bestAverage(currentSolves, 12),
+  }), [currentSolves]);
+  const selectedAverageDetails = averages[selectedAverage?.key];
   const values = currentSolves.map(resultValue).filter(Number.isFinite);
   const best = values.length ? Math.min(...values) : null;
   const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
@@ -190,7 +196,17 @@ export function App() {
         </section>
 
         <section className="stats-grid" id="statistics" aria-label="Session statistics">
-          {[{ label: 'SESSION BEST', value: best, icon: Trophy, special: true }, { label: 'SESSION MEAN', value: mean, icon: BarChart3 }, { label: 'AVERAGE OF 5', value: average(currentSolves, 5), icon: Timer }, { label: 'AVERAGE OF 12', value: average(currentSolves, 12), icon: Zap }].map(({ label, value, icon: Icon, special }) => <article className={`stat-card ${special ? 'best-card' : ''}`} key={label}><div className="stat-label">{label}<Icon size={16}/></div><strong>{formatTime(value)}{value != null && Number.isFinite(value) && <span>s</span>}</strong></article>)}
+          {[
+            { label: 'SESSION BEST', value: best, icon: Trophy, special: true },
+            { label: 'AVERAGE OF 5', value: averages.latest5?.value, icon: Timer, averageKey: 'latest5', title: 'Average of 5' },
+            { label: 'AVERAGE OF 12', value: averages.latest12?.value, icon: Zap, averageKey: 'latest12', title: 'Average of 12' },
+            { label: 'SESSION MEAN', value: mean, icon: BarChart3 },
+            { label: 'BEST AO5', value: averages.best5?.value, icon: Trophy, special: true, averageKey: 'best5', title: 'Session best average of 5' },
+            { label: 'BEST AO12', value: averages.best12?.value, icon: Trophy, special: true, averageKey: 'best12', title: 'Session best average of 12' },
+          ].map(({ label, value, icon: Icon, special, averageKey, title }) => <article className={`stat-card ${special ? 'best-card' : ''}`} key={label}>
+            <div className="stat-label">{label}<Icon size={16}/></div>
+            {averageKey ? <button className="stat-value" disabled={value == null || active || holding} aria-label={`View ${title.toLowerCase()} and scrambles`} onClick={() => { setSelectedAverage({ key: averageKey, title }); setModal('average'); }}>{formatTime(value)}{value != null && Number.isFinite(value) && <span>s</span>}<ChevronRight size={15}/></button> : <strong>{formatTime(value)}{value != null && Number.isFinite(value) && <span>s</span>}</strong>}
+          </article>)}
         </section>
 
         <section className="lower-grid">
@@ -202,9 +218,25 @@ export function App() {
       </div>
     </main>
     {toast && <div className="toast" role="status"><Check size={16}/>{toast}</div>}
-    {modal && <div className="modal-backdrop" onClick={() => setModal(null)}><section className={`modal ${modal === 'solve' ? 'solve-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Escape') setModal(null); if (e.key === 'Tab') { const items = [...e.currentTarget.querySelectorAll('button:not(:disabled), a[href]')]; if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items.at(-1).focus(); } else if (!e.shiftKey && document.activeElement === items.at(-1)) { e.preventDefault(); items[0].focus(); } } }}><button autoFocus className="modal-close icon-button" aria-label="Close dialog" onClick={() => setModal(null)}><X size={20}/></button>
+    {modal && <div className="modal-backdrop" onClick={() => setModal(null)}><section className={`modal ${modal === 'solve' ? 'solve-modal' : modal === 'average' ? 'average-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Escape') setModal(null); if (e.key === 'Tab') { const items = [...e.currentTarget.querySelectorAll('button:not(:disabled), a[href]')]; if (e.shiftKey && document.activeElement === items[0]) { e.preventDefault(); items.at(-1).focus(); } else if (!e.shiftKey && document.activeElement === items.at(-1)) { e.preventDefault(); items[0].focus(); } } }}><button autoFocus className="modal-close icon-button" aria-label="Close dialog" onClick={() => setModal(null)}><X size={20}/></button>
       {modal === 'help' && <><h2 id="modal-title">Controls</h2><div className="help-row"><kbd>space</kbd><span>Hold for 0.3 seconds until the timer turns green. Release to start.</span></div><div className="help-row"><kbd>any key</kbd><span>Stop a running timer. On mobile, tap the timer to start and stop.</span></div><div className="help-row"><kbd>esc</kbd><span>Cancel the current attempt without saving.</span></div><h3>Inspection</h3><p>Turn on 15s inspection to inspect before solving. Hold and release space again (or tap) to start your solve. Starting at 15 seconds adds +2; at 17 seconds the result is DNF. Sound alerts, when enabled, play at 8 and 12 seconds.</p><p>Blindfolded events include memorization in the timer. Fewest moves and multi-blind are elapsed-time practice modes; move-count and multi-blind scoring are not included. Multi-blind provides one scramble at a time.</p><a href="https://www.worldcubeassociation.org/regulations/" target="_blank" rel="noreferrer">Read the WCA regulations <ArrowUpRight size={14}/></a></>}
       {modal === 'clear' && <><h2 id="modal-title">Clear your {event.name} session?</h2><p>This removes {currentSolves.length} saved solves for this puzzle. Export first to keep a copy.</p><div className="modal-actions"><button className="secondary-button" onClick={exportSolves}><Download size={15}/>Export first</button><button className="primary-button danger" onClick={() => { setSolves(prev => prev.filter(s => s.event !== eventId)); setElapsed(0); setDisplayPenalty(null); transition('idle'); setModal(null); setToast('Session cleared'); }}>Clear session</button></div></>}
+      {modal === 'average' && selectedAverageDetails && <>
+        <span className="eyebrow">{event.name} · SOLVES {selectedAverageDetails.start + 1}–{selectedAverageDetails.end}</span>
+        <h2 id="modal-title">{selectedAverage.title}</h2>
+        <strong className="average-result">{formatTime(selectedAverageDetails.value)}</strong>
+        <p>Parentheses mark the fastest and slowest results excluded from the average.</p>
+        <ol className="average-solves" start={selectedAverageDetails.start + 1}>
+          {selectedAverageDetails.entries.map(({ solve, number, excluded }) => <li key={solve.id}>
+            <div className="average-solve-heading"><button aria-label={`Open solve ${number}`} onClick={() => { setSelectedSolve(solve.id); setModal('solve'); }}>{excluded && '('}{formatTime(resultValue(solve))}{solve.penalty === '+2' && ' +2'}{excluded && ')'}</button>{excluded && <span>Excluded</span>}</div>
+            <div className="average-scramble">{solve.scramble || 'No scramble recorded'}</div>
+          </li>)}
+        </ol>
+        <button className="secondary-button" onClick={async () => {
+          const text = `${selectedAverage.title}: ${formatTime(selectedAverageDetails.value)}\n` + selectedAverageDetails.entries.map(({ solve, number, excluded }) => `${number}. ${excluded ? '(' : ''}${formatTime(resultValue(solve))}${solve.penalty === '+2' ? ' +2' : ''}${excluded ? ')' : ''} — ${solve.scramble || 'No scramble recorded'}`).join('\n');
+          try { await navigator.clipboard.writeText(text); setToast('Average and scrambles copied'); } catch { setToast('Could not copy. Select the list to copy it.'); }
+        }}><Copy size={14}/>Copy times and scrambles</button>
+      </>}
       {modal === 'solve' && selected && <>
         <span className="eyebrow">SOLVE #{currentSolves.findIndex(s => s.id === selected.id) + 1} · {EVENTS.find(e => e.id === selected.event)?.name}</span>
         <h2 id="modal-title" className="solve-detail-time">{formatTime(resultValue(selected))}<span className="result-penalty">{selected.penalty || 'OK'}</span></h2>

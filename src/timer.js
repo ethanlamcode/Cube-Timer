@@ -31,6 +31,24 @@ export function average(solves, count) {
   const times = solves.slice(-count).map(resultValue).sort((a, b) => a - b).slice(1, -1);
   return times.reduce((a, b) => a + b, 0) / times.length;
 }
+export function averageDetails(solves, count, end = solves.length) {
+  if (count < 3 || end < count || end > solves.length) return null;
+  const start = end - count;
+  const entries = solves.slice(start, end).map((solve, i) => ({ solve, number: start + i + 1 }));
+  const ranked = [...entries].sort((a, b) => resultValue(a.solve) - resultValue(b.solve) || a.number - b.number);
+  const excluded = new Set([ranked[0].number, ranked.at(-1).number]);
+  const value = ranked.slice(1, -1).reduce((sum, entry) => sum + resultValue(entry.solve), 0) / (count - 2);
+  return { value, start, end, entries: entries.map(entry => ({ ...entry, excluded: excluded.has(entry.number) })) };
+}
+export function bestAverage(solves, count) {
+  let best = null;
+  for (let end = count; end <= solves.length; end++) {
+    const candidate = averageDetails(solves, count, end);
+    // Keep the earliest window when averages tie, including all-DNF sessions.
+    if (!best || candidate.value < best.value) best = candidate;
+  }
+  return best;
+}
 export function readSaved(storage) {
   try {
     const value = JSON.parse(storage.getItem('split-v1'));

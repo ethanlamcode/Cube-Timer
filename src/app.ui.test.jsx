@@ -25,6 +25,50 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('timer interactions', () => {
+  it('shows session best averages with their full scramble lists and recalculates after edits and deletion', async () => {
+    const solves = [10, 11, 12, 13, 14, 40, 41, 42, 43, 44, 45, 46, 47].map((seconds, i) => ({ id: `average-${i}`, event: '333', time: seconds * 1000, penalty: null, scramble: `R U2 ${Array(i + 1).fill('F').join(' ')}`, date: '2026-12-15T08:00:00Z' }));
+    localStorage.setItem('split-v1', JSON.stringify({ event: '333', solves }));
+    const clipboard = { writeText: vi.fn().mockResolvedValue() };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    await setup();
+    expect(screen.getByText('BEST AO5').closest('article').textContent).toContain('12.00');
+    expect(screen.getByText('BEST AO12').closest('article').textContent).toContain('30.50');
+    fireEvent.click(screen.getByRole('button', { name: 'View session best average of 12 and scrambles' }));
+    let dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getAllByRole('listitem')).toHaveLength(12);
+    for (const solve of solves.slice(0, 12)) expect(dialog.getByText(solve.scramble)).toBeTruthy();
+    expect(dialog.queryByText(solves[12].scramble)).toBeNull();
+    expect(dialog.getAllByText('Excluded')).toHaveLength(2);
+    fireEvent.click(dialog.getByRole('button', { name: 'Copy times and scrambles' }));
+    await act(async () => {});
+    expect(clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining(`12. (46.00) — ${solves[11].scramble}`));
+    fireEvent.click(dialog.getByRole('button', { name: 'Close dialog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View session best average of 5 and scrambles' }));
+    expect(within(screen.getByRole('dialog')).getAllByRole('listitem')).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', { name: 'Open solve 3' }));
+    fireEvent.click(screen.getByRole('button', { name: '+2 seconds' }));
+    expect(screen.getByText('BEST AO5').closest('article').textContent).toContain('12.66');
+    fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Details for solve 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText('BEST AO5').closest('article').textContent).toContain('13.66');
+    fireEvent.click(screen.getByRole('button', { name: '2×2×2' }));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'View session best average of 5 and scrambles' }).disabled).toBe(true);
+    expect(screen.getByText('BEST AO5').closest('article').textContent).toContain('—');
+  });
+  it('enables a best average as soon as enough solves are recorded', async () => {
+    localStorage.setItem('split-v1', JSON.stringify({ event: '333', solves: [10, 11, 12, 13].map((seconds, i) => ({ id: `four-${i}`, event: '333', time: seconds * 1000, penalty: null, scramble: 'R2', date: '2026-12-15T08:00:00Z' })) }));
+    await setup();
+    expect(screen.getByRole('button', { name: 'View session best average of 5 and scrambles' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Start timer' }));
+    await advance(1000);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop timer' }));
+    await act(async () => {});
+    expect(screen.getByText('BEST AO5').closest('article').textContent).toContain('11.00');
+    expect(screen.getByRole('button', { name: 'View session best average of 5 and scrambles' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'View session best average of 12 and scrambles' }).disabled).toBe(true);
+  });
   it('can time without a failed scramble and never records the previous scramble', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await setup();

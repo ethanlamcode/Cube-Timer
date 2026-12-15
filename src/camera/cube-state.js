@@ -174,7 +174,7 @@ export function analyzeReconstruction(initialPattern, entries, crossFace = 'U', 
   if (rotations) insights.push({ type: 'rotation', title: 'Review regrips', detail: `${rotations} whole-cube rotation(s). Some are useful; check whether any can be avoided.` });
   for (let i = 1; i < entries.length; i++) {
     const previous = entries[i - 1], current = entries[i];
-    if (previous.source !== 'camera' || current.source !== 'camera' || !Number.isFinite(previous.time) || !Number.isFinite(current.time)) continue;
+    if (!['camera', 'video'].includes(previous.source) || previous.source !== current.source || !Number.isFinite(previous.time) || !Number.isFinite(current.time)) continue;
     const duration = current.time - previous.time;
     if (duration >= 1500 && !gaps.some(g => g.start <= current.time && g.end >= previous.time)) insights.push({ type: 'pause', start: i, end: i + 1, title: 'Timing gap to review', detail: `${(duration / 1000).toFixed(1)}s between detected moves. This may be a pause or an unobserved movement; check the video.` });
   }
