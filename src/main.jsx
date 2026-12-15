@@ -34,6 +34,7 @@ export function App() {
   const [scramble, setScramble] = useState('');
   const [loading, setLoading] = useState(true);
   const [scrambleError, setScrambleError] = useState(false);
+  const [withoutScramble, setWithoutScramble] = useState(false);
   const [phase, setPhase] = useState('idle');
   const [elapsed, setElapsed] = useState(0);
   const [displayPenalty, setDisplayPenalty] = useState(null);
@@ -56,16 +57,21 @@ export function App() {
   const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
   const active = phase === 'running' || phase === 'inspection';
   const inspectionEnabled = inspection && !event.noInspection;
+  const timerBlocked = loading || (scrambleError && !withoutScramble);
 
   const transition = (next) => { phaseRef.current = next; setPhase(next); };
   const generate = useCallback(async (id) => {
     const request = ++generation.current;
-    setLoading(true); setScrambleError(false);
+    setLoading(true); setScrambleError(false); setWithoutScramble(false); setScramble('');
+    let timeout;
     try {
-      const alg = await randomScrambleForEvent(id === '333mbf' ? '333bf' : id);
+      const alg = await Promise.race([
+        randomScrambleForEvent(id === '333mbf' ? '333bf' : id),
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Scramble generation timed out')), 30000); }),
+      ]);
       if (request === generation.current) setScramble(alg.toString());
     } catch (error) { if (request === generation.current) { setScrambleError(true); setScramble(''); } console.error('Scramble generation failed', error); }
-    finally { if (request === generation.current) setLoading(false); }
+    finally { clearTimeout(timeout); if (request === generation.current) setLoading(false); }
   }, []);
   useEffect(() => { generate(eventId); setElapsed(0); setDisplayPenalty(null); transition('idle'); }, [eventId, generate]);
   useEffect(() => { try { localStorage.setItem('split-v1', JSON.stringify({ event: eventId, inspection, solves })); setStorageError(false); } catch { setStorageError(true); } }, [eventId, inspection, solves]);
@@ -86,7 +92,7 @@ export function App() {
   }, [phase, sound]);
   function start() {
     unlockAudio();
-    if (loading || scrambleError || modal) return;
+    if (timerBlocked || modal) return;
     if (phaseRef.current === 'inspection') {
       pendingPenalty.current = inspectionPenalty(performance.now() - inspectionStarted.current);
       started.current = performance.now(); setElapsed(0); transition('running');
@@ -113,7 +119,7 @@ export function App() {
       if (phaseRef.current === 'running') { e.preventDefault(); stop(); held.current = false; return; }
       if (e.code !== 'Space' || e.target.closest('button, a')) return;
       e.preventDefault();
-      if (loading || scrambleError || held.current) return;
+      if (timerBlocked || held.current) return;
       unlockAudio(); held.current = true; setHolding(true);
       holdTimeout.current = setTimeout(() => { if (held.current) { ready.current = true; setArmed(true); } }, 300);
     };
@@ -141,7 +147,7 @@ export function App() {
   const countdown = Math.max(0, Math.ceil((15000 - elapsed) / 1000));
   const timerText = phase === 'inspection' ? (elapsed >= 17000 ? 'DNF' : elapsed >= 15000 ? '+2' : String(countdown)) : formatTime(displayPenalty === 'DNF' ? Infinity : elapsed + (displayPenalty === '+2' ? 2000 : 0));
   const [whole, decimals] = timerText.split('.');
-  const status = armed ? 'Release to start' : holding ? 'Keep holding…' : phase === 'running' ? 'Running' : phase === 'inspection' ? 'Inspection' : phase === 'stopped' ? 'Solve complete' : 'Ready';
+  const status = armed ? 'Release to start' : holding ? 'Keep holding…' : phase === 'running' ? 'Running' : phase === 'inspection' ? 'Inspection' : phase === 'stopped' ? 'Solve complete' : loading ? 'Loading scramble…' : timerBlocked ? 'Scramble unavailable' : 'Ready';
   const selected = solves.find(s => s.id === selectedSolve);
 
   return <div className={`app ${nav === 'camera' ? 'camera-mode' : ''} ${focus ? 'focus-mode' : ''} ${active ? 'is-active' : ''}`} onClick={e => { if (e.detail > 0) e.target.closest('button, input[type="checkbox"]')?.blur(); }}>
@@ -169,11 +175,11 @@ export function App() {
 
         <section className="timer-card" aria-label="Cube timer">
           <div className="timer-toolbar"><div className="current-event"><span className="event-icon"><PuzzleIcon event={event} size={22}/></span><strong>{event.name}</strong><span className="wca-badge">{event.practice ? 'PRACTICE' : 'WCA'}</span></div><div className="timer-options"><label className={`inspection-control ${event.noInspection ? 'unavailable' : ''}`} title={event.noInspection ? 'No separate inspection for this event' : '15-second inspection'}><Clock3 size={15}/><span>15s inspection</span><input type="checkbox" checked={inspectionEnabled} onChange={e => setInspection(e.target.checked)} disabled={active || holding || event.noInspection}/><span className="toggle"/></label><span className="toolbar-divider"/><button className="icon-button" aria-label={sound ? 'Mute inspection alerts' : 'Enable inspection alerts'} title="Sound alerts at 8 and 12 seconds" onClick={() => setSound(!sound)}>{sound ? <Volume2 size={18}/> : <VolumeX size={18}/>}</button><button className="icon-button" aria-label={focus ? 'Exit focus mode' : 'Enter focus mode'} title="Focus mode" onClick={() => setFocus(!focus)}>{focus ? <Minimize size={18}/> : <Expand size={18}/>}</button></div></div>
-          <div className="scramble-box"><div className="scramble-label"><span>SCRAMBLE</span><div><button className="icon-button" title="Copy scramble" aria-label="Copy scramble" disabled={loading || !scramble || active} onClick={async () => { try { await navigator.clipboard.writeText(scramble); setToast('Scramble copied'); } catch { setToast('Could not copy. Select the scramble to copy it.'); } }}><Copy size={14}/></button><button className={`icon-button ${loading ? 'spinning' : ''}`} title="New scramble" aria-label="New scramble" disabled={loading || active || holding} onClick={() => generate(eventId)}><Shuffle size={16}/></button></div></div><div className={`scramble-text ${loading ? 'loading' : ''}`} aria-live="polite">{loading ? 'Loading scramble…' : scrambleError ? <button className="retry-button" onClick={() => generate(eventId)}>Couldn’t load a scramble. Retry <RotateCcw size={13}/></button> : scramble}</div></div>
+          <div className="scramble-box"><div className="scramble-label"><span>SCRAMBLE</span><div><button className="icon-button" title="Copy scramble" aria-label="Copy scramble" disabled={loading || !scramble || active} onClick={async () => { try { await navigator.clipboard.writeText(scramble); setToast('Scramble copied'); } catch { setToast('Could not copy. Select the scramble to copy it.'); } }}><Copy size={14}/></button><button className={`icon-button ${loading ? 'spinning' : ''}`} title="New scramble" aria-label="New scramble" disabled={loading || active || holding} onClick={() => generate(eventId)}><Shuffle size={16}/></button></div></div><div className={`scramble-text ${loading ? 'loading' : ''}`} aria-live="polite">{loading ? 'Loading scramble…' : scrambleError ? <div className="scramble-recovery"><span>{withoutScramble ? 'No scramble recorded' : 'Couldn’t load a scramble'}</span><button className="retry-button" disabled={active || holding} onClick={() => generate(eventId)}>Retry <RotateCcw size={13}/></button>{!withoutScramble && <button className="secondary-button" onClick={e => { e.currentTarget.blur(); setWithoutScramble(true); }}>Continue without scramble</button>}</div> : scramble}</div></div>
           <div className={`timer-workspace ${!active && !loading && scramble ? 'with-preview' : ''}`}>
           <div className={`timer-stage ${armed ? 'armed' : ''} ${holding && !armed ? 'holding' : ''} ${phase === 'inspection' ? 'inspecting' : ''}`}>
             <div className="timer-status" role="status"><span/>{status}</div>
-            <button className="timer-display" onClick={e => { e.currentTarget.blur(); phase === 'running' ? stop() : start(); }} disabled={loading || scrambleError} aria-label={phase === 'running' ? 'Stop timer' : phase === 'inspection' ? 'Start solve' : 'Start timer'}><span>{whole}</span>{decimals !== undefined && <span className="timer-decimals">.{decimals}</span>}</button>
+            <button className="timer-display" onClick={e => { e.currentTarget.blur(); phase === 'running' ? stop() : start(); }} disabled={timerBlocked} aria-label={phase === 'running' ? 'Stop timer' : phase === 'inspection' ? 'Start solve' : 'Start timer'}><span>{whole}</span>{decimals !== undefined && <span className="timer-decimals">.{decimals}</span>}</button>
             <p className="timer-instruction">{phase === 'running' ? 'Press any key or tap the timer to stop' : armed ? 'Release space to start' : phase === 'inspection' ? <>Hold <kbd>space</kbd>, release to start</> : <>Hold <kbd>space</kbd>, release to start</>}</p>
             <span className="touch-hint">{active ? 'Esc to cancel' : 'or tap to start'}</span>
             {phase === 'stopped' && <div className="quick-penalties"><button className={displayPenalty === '+2' ? 'chosen' : ''} onClick={() => modifyPenalty(currentSolves.at(-1)?.id, '+2')}>+2</button><button className={displayPenalty === 'DNF' ? 'chosen' : ''} onClick={() => modifyPenalty(currentSolves.at(-1)?.id, 'DNF')}>DNF</button></div>}
@@ -188,7 +194,7 @@ export function App() {
         </section>
 
         <section className="lower-grid">
-          <article className="history-card"><div className="card-heading"><h2>Solve history <span>{currentSolves.length}</span></h2><div><button className="icon-button" title="Export session as CSV" aria-label="Export session" disabled={!currentSolves.length || active} onClick={exportSolves}><Download size={16}/></button><button className="icon-button" title="Clear session" aria-label="Clear session" disabled={!currentSolves.length || active} onClick={() => setModal('clear')}><Trash2 size={15}/></button></div></div><div className="table-scroll"><table><thead><tr><th>#</th><th>TIME <ArrowDown size={11}/></th><th>SCRAMBLE</th><th>AO5</th><th aria-label="Details"/></tr></thead><tbody>{[...currentSolves].reverse().map((s, index) => { const number = currentSolves.length - index; return <tr key={s.id}><td>{String(number).padStart(2, '0')}</td><td><button className={resultValue(s) === best ? 'best-time' : ''} disabled={active} onClick={() => { setSelectedSolve(s.id); setModal('solve'); }}>{formatTime(resultValue(s))}{s.penalty === '+2' && <sup>+</sup>}{resultValue(s) === best && <span className="best-spark">✧</span>}</button></td><td className="history-scramble"><button title={s.scramble} disabled={active} onClick={() => { setSelectedSolve(s.id); setModal('solve'); }}>{s.scramble}</button></td><td>{formatTime(average(currentSolves.slice(0, number), 5))}</td><td><button className="edit-solve" aria-label={`Details for solve ${number}`} disabled={active} onClick={() => { setSelectedSolve(s.id); setModal('solve'); }}>Edit</button></td></tr>; })}</tbody></table>{!currentSolves.length && <div className="history-empty"><span className="empty-icon"><Timer size={23}/></span><strong>No solves yet</strong></div>}</div></article>
+          <article className="history-card"><div className="card-heading"><h2>Solve history <span>{currentSolves.length}</span></h2><div><button className="icon-button" title="Export session as CSV" aria-label="Export session" disabled={!currentSolves.length || active} onClick={exportSolves}><Download size={16}/></button><button className="icon-button" title="Clear session" aria-label="Clear session" disabled={!currentSolves.length || active} onClick={() => setModal('clear')}><Trash2 size={15}/></button></div></div><div className="table-scroll"><table><thead><tr><th>#</th><th>TIME <ArrowDown size={11}/></th><th>SCRAMBLE</th><th>AO5</th><th aria-label="Details"/></tr></thead><tbody>{[...currentSolves].reverse().map((s, index) => { const number = currentSolves.length - index; return <tr key={s.id}><td>{String(number).padStart(2, '0')}</td><td><button className={resultValue(s) === best ? 'best-time' : ''} disabled={active} onClick={() => { setSelectedSolve(s.id); setModal('solve'); }}>{formatTime(resultValue(s))}{s.penalty === '+2' && <sup>+</sup>}{resultValue(s) === best && <span className="best-spark">✧</span>}</button></td><td className="history-scramble"><button title={s.scramble} disabled={active} onClick={() => { setSelectedSolve(s.id); setModal('solve'); }}>{s.scramble || 'No scramble recorded'}</button></td><td>{formatTime(average(currentSolves.slice(0, number), 5))}</td><td><button className="edit-solve" aria-label={`Details for solve ${number}`} disabled={active} onClick={() => { setSelectedSolve(s.id); setModal('solve'); }}>Edit</button></td></tr>; })}</tbody></table>{!currentSolves.length && <div className="history-empty"><span className="empty-icon"><Timer size={23}/></span><strong>No solves yet</strong></div>}</div></article>
           <div className="right-column"><article className="progress-card"><div className="card-heading"><h2>Solve times</h2><span className="small-label">LAST 30 SOLVES</span></div><ProgressChart solves={currentSolves}/></article></div>
         </section>
 
@@ -207,9 +213,9 @@ export function App() {
         <div className="penalty-editor" role="group" aria-label="Solve result">
           {[{ value: null, label: 'OK — no penalty' }, { value: '+2', label: '+2 seconds' }, { value: 'DNF', label: 'DNF' }].map(option => <button key={option.label} className={`secondary-button ${selected.penalty === option.value ? 'chosen' : ''}`} aria-pressed={selected.penalty === option.value} onClick={() => modifyPenalty(selected.id, option.value, false)}>{option.label}</button>)}
         </div>
-        <div className="saved-scramble-heading"><h3>Scramble used</h3><button className="secondary-button" onClick={async () => { try { await navigator.clipboard.writeText(selected.scramble); setToast('Scramble copied'); } catch { setToast('Could not copy. Select the scramble to copy it.'); } }}><Copy size={13}/>Copy</button></div>
-        <div className="detail-scramble">{selected.scramble}</div>
-        <ScramblePreview eventId={selected.event} scramble={selected.scramble}/>
+        <div className="saved-scramble-heading"><h3>Scramble used</h3><button className="secondary-button" disabled={!selected.scramble} onClick={async () => { try { await navigator.clipboard.writeText(selected.scramble); setToast('Scramble copied'); } catch { setToast('Could not copy. Select the scramble to copy it.'); } }}><Copy size={13}/>Copy</button></div>
+        <div className="detail-scramble">{selected.scramble || 'No scramble recorded'}</div>
+        {selected.scramble && <ScramblePreview eventId={selected.event} scramble={selected.scramble}/>}
         <div className="modal-actions solve-detail-footer"><span>{storageError ? 'Not saved' : 'Saved'}</span><button className="secondary-button delete-button" onClick={() => { setSolves(prev => prev.filter(s => s.id !== selected.id)); if (selected.id === currentSolves.at(-1)?.id) { setElapsed(0); setDisplayPenalty(null); transition('idle'); } setModal(null); setToast('Solve deleted'); }}><Trash2 size={15}/>Delete</button></div>
       </>}
     </section></div>}

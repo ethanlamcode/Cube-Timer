@@ -13,3 +13,5 @@
 @media(max-width:800px){.timer-workspace.with-preview{display:block;padding-right:0}.timer-workspace>.scramble-preview{margin:0 18px 18px}.timer-workspace.with-preview .timer-display{font-size:93px}.timer-workspace.with-preview .timer-instruction{max-width:none}.timer-workspace .preview-picture{height:190px}.scramble-preview{padding:15px}.preview-caption{text-align:center}.solve-modal .preview-picture{height:200px}.history-footer{flex-wrap:wrap;line-height:1.7}}
 
 .primary-nav{margin-top:30px}.main-content{padding-bottom:28px}.stat-card{min-height:100px;padding-block:14px}.right-column{display:flex}.progress-card{flex:1;display:flex;flex-direction:column}.progress-card .chart-empty{flex:1;min-height:160px}.progress-card .chart{flex:1;display:flex;flex-direction:column;justify-content:center}.progress-card .chart svg{height:auto;min-height:110px;max-height:200px}.preview-caption:empty{display:none}
+
+.scramble-recovery{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;font-size:13px}

@@ -20,7 +20,7 @@ The Pages build is configured for `https://ethanlamcode.github.io/Cube-Timer/`.
 3. Open the repository's **Actions** tab and wait for **Deploy to GitHub Pages** to finish. The workflow installs dependencies, runs tests, builds the site, and publishes `dist`.
 4. Visit `https://ethanlamcode.github.io/Cube-Timer/`. Future pushes to `main` update the site automatically.
 
-Run `npm run build:pages` to create this build locally, then `npm run preview -- --mode github-pages` to preview it under `/Cube-Timer/`. Normal `npm run dev` keeps the root URL. If the repository is renamed, update the Pages base path in `vite.config.js`.
+Run `npm run build:pages` followed by `npm run test:worker` to build and check the deployed scramble worker locally, then `npm run preview -- --mode github-pages` to preview it under `/Cube-Timer/`. Normal `npm run dev` keeps the root URL. If the repository is renamed, update the Pages base path in `vite.config.js`.
 
 The deployed site uses browser-local storage: solve history from localhost does not automatically transfer to the GitHub Pages address. Camera access is requested separately on the HTTPS site.
 
@@ -55,6 +55,8 @@ Camera access requires a secure context: HTTPS or localhost. An HTTP LAN address
 - The current scramble has an all-faces diagram next to the timer (below it on small screens). Cube diagrams assume a solved cube starting with white up and green front. Previews are hidden during inspection and solving. Square-1 uses an unfolded piece-color diagram.
 
 ## Behavior
+
+Vite builds the cubing.js search worker separately from the page via `build/cubing-worker-plugin.js`, preserving the GitHub Pages base path. Deployment checks the actual built worker for all events and the camera solver in a DOM-free worker harness. If generation fails or takes longer than 30 seconds, choose **Retry** or **Continue without scramble**. Timing without a scramble saves an empty scramble field and displays “No scramble recorded” in history.
 
 Scrambles are generated locally by [cubing.js](https://js.cubing.net/). Event selection, inspection preference, and solve history persist in browser local storage. Each event has its own history and statistics. Averages of 5 and 12 exclude the best and worst result; a remaining DNF makes the average DNF. The session mean excludes DNFs.
 

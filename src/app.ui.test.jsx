@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
 import { App } from './main';
+import { randomScrambleForEvent } from 'cubing/scramble';
 vi.mock('cubing/scramble', () => ({ randomScrambleForEvent: vi.fn(async () => ({ toString: () => "R U R' U' F2" })) }));
 vi.mock('./scramble-preview', () => ({ createScrambleSVG: vi.fn(async (eventId, scramble) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -16,13 +17,57 @@ async function holdSpace(ms = 350) { fireEvent.keyDown(document.body, { code: 'S
 function saved() { return JSON.parse(localStorage.getItem('split-v1')); }
 
 beforeEach(() => {
+  vi.mocked(randomScrambleForEvent).mockReset().mockResolvedValue({ toString: () => "R U R' U' F2" });
   const data = new Map();
   vi.stubGlobal('localStorage', { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, String(value)), clear: () => data.clear() });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'] });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('timer interactions', () => {
+  it('can time without a failed scramble and never records the previous scramble', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await setup();
+    vi.mocked(randomScrambleForEvent).mockRejectedValueOnce(new Error('Worker failed'));
+    fireEvent.click(screen.getByRole('button', { name: 'New scramble' }));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Start timer' }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without scramble' }));
+    await holdSpace();
+    expect(screen.getByRole('button', { name: 'Retry' }).disabled).toBe(true);
+    await advance(2300);
+    fireEvent.keyDown(document.body, { code: 'KeyA' });
+    await act(async () => {});
+    expect(saved().solves[0]).toMatchObject({ time: 2300, scramble: '' });
+    fireEvent.click(screen.getByRole('button', { name: 'Details for solve 1' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('No scramble recorded')).toBeTruthy();
+    expect(dialog.queryByRole('img')).toBeNull();
+  });
+  it('times out a stuck worker and ignores its late result during a solve', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let resolve;
+    vi.mocked(randomScrambleForEvent).mockImplementationOnce(() => new Promise(r => { resolve = r; }));
+    await setup();
+    await advance(30000);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without scramble' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start timer' }));
+    await act(async () => { resolve({ toString: () => 'F2' }); });
+    await advance(1000);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop timer' }));
+    expect(saved().solves[0]).toMatchObject({ time: 1000, scramble: '' });
+  });
+  it('retries a failed request and enables normal timing after success', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(randomScrambleForEvent).mockRejectedValueOnce(new Error('Worker failed'));
+    await setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Continue without scramble' })).toBeNull();
+    await holdSpace();
+    fireEvent.keyDown(document.body, { code: 'KeyA' });
+    expect(saved().solves[0].scramble).toBe("R U R' U' F2");
+  });
   it('keeps camera analysis separate from timer keyboard shortcuts and saved solves', async () => {
     await setup();
     fireEvent.click(screen.getByRole('button', { name: 'Camera', exact: true }));
